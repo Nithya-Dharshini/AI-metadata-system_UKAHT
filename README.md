@@ -1,131 +1,119 @@
-# UKAHT Image Filtering System
+# UKAHT Image Filtering System :
 
-Automated description and search for the UK Antarctic Heritage Trust photo
-archive.
+Automated description and search for the UK Antarctic Heritage Trust (UKAHT) photo archive.
 
-MSc Data Science group project, University of Bristol, 2026. Team 27: Yash
-Pravin Ghorpade, Saisha Prashant Hiray, Ruthreshwaramurthy Pandian, Nithya
-Dharshini Uthayasankar.
+## Table of Contents
+  * [Overview](#overview)
+  * [Motivation & Goal](#motivation--goal)
+  * [Technical Aspect](#technical-aspect)
+  * [Installation](#installation)
+  * [Run (Linux and macOS)](#run-linux-and-macos)
+  * [Deployment on AWS (Cloud)](#deployment-on-aws-cloud)
+  * [Directory Tree](#directory-tree)
+  * [Bug / Feature Request](#bug--feature-request)
+  * [Technologies Used](#technologies-used)
+  * [Team](#team)
+  * [License](#license)
+  * [Credits](#credits)
 
-## The problem
+## Overview
+An image search web app (Angular, Express, MySQL) with a Python pipeline (PyTorch, Transformers, OpenCV, scikit-learn) that tags, describes, quality-scores, de-duplicates and ranks archive photos for human review. It uses pretrained CLIP and Florence-2 models to process 1,007 of 1,009 UKAHT archive photos, with 107 hand-labelled images used to calibrate and evaluate it. Florence-2 was chosen over BLIP for captions because its term corroboration was far higher (0.747 vs 0.209), while CLIP handles search and vocabulary tagging.
 
-The archive holds 1,009 photos of three historic British Antarctic bases, taken
-between 2009 and 2024. Camera metadata is nearly complete: 94.5% of images have
-a capture date. Nothing records what any photo shows. You can search the archive
-by when a photo was taken but not by what is in it.
+## Motivation & Goal
+The archive holds photos of three historic British Antarctic bases, taken between 2009 and 2024. Camera metadata is nearly complete (94.5% have a capture date), but nothing records what a photo shows.
 
-This system generates that missing metadata automatically, and indicates how far
-each generated label can be trusted.
+**Goal:** make the archive searchable by content, generate the missing descriptions automatically, and show how far each generated label can be trusted.
 
-## How it works
+## Technical Aspect
+1. **Ingest:** build an image inventory and extract EXIF metadata.
+2. **Embed:** encode each image with CLIP (`openai/clip-vit-base-patch32`).
+3. **Describe:** generate captions with Florence-2 (`microsoft/Florence-2-base`).
+4. **Assess:** group near-duplicates and score sharpness and exposure.
+5. **Tag:** assign terms from a controlled vocabulary of 176 terms using CLIP similarity thresholds.
+6. **Score uncertainty:** flag images that need human review.
+7. **Serve:** load results into MySQL and expose them through a REST API, a CLIP search service and an Angular interface. Human corrections override generated values.
 
-An offline pipeline runs over the archive once, and over new images as they are
-uploaded. It extracts camera metadata, computes CLIP embeddings and Florence-2
-descriptions, measures sharpness and exposure, groups near-duplicates, assigns
-terms from a controlled vocabulary of 176 terms, and scores each image for
-uncertainty.
-
-A web application serves the results. It supports natural-language search over
-the embeddings, filtering by scene type, room, people, condition and object
-tags, duplicate cluster review, and a review queue ordered by uncertainty.
-Corrections made by a person override the generated values in later searches.
-
-## Results
+### Evaluation
 
 | Measure | Value |
 |---|---|
-| Images processed | 1,007 of 1,009 (2 files unreadable) |
-| Vocabulary | 176 terms, 10 facets |
 | Client terms covered | 76 of 81 |
-| Reference set | 107 images labelled by hand |
-| Agreement between two annotators | mean Cohen's kappa 0.843 |
-| Threshold calibration | mean F1 0.434 to 0.482 cross-validated |
-| Uncertainty against observed error | rho 0.335, p 0.0003 |
-| Florence-2 vs BLIP | 0.747 vs 0.209 term corroboration |
-| Survey images grouped by embedding clustering | 264 of 291 |
+| Agreement between two annotators (mean Cohen's kappa) | 0.843 |
+| Cross-validated mean F1, before and after threshold calibration | 0.434 to 0.482 |
+| Uncertainty score against observed error | rho 0.335, p = 0.0003 |
+| Term corroboration, Florence-2 vs BLIP | 0.747 vs 0.209 |
 
-Method and full evaluation are in the project report.
+Florence-2 captions are much longer than BLIP's (about 88 words vs 9), which gives them more chances to mention a term.
 
-## What is not in this repository
+### Known limitations
+* The condition facet reaches only 0.489 annotator agreement.
+* Four structure terms cannot be assigned without site maps.
+* The committed outputs use image IDs generated randomly, so outputs from separate runs cannot be joined. `build_inventory.py` has the fix, but every stage must be re-run to apply it.
 
-The image archive is confidential and is not included. Nor are the annotation
-sheets, which contain image paths, or the embedding files. All are excluded by
-`.gitignore`.
-
-Aggregate results contain no image data and are committed under
-`evaluation/results/`.
-
-## Layout
-
-```
-pipeline/          offline processing
-  src/ukaht/
-    ingest/          inventory, EXIF, single-image encoding
-    enrich/          Florence-2 descriptions
-    assess/          quality scoring, duplicate detection
-    tagging/         vocabulary, term assignment, calibration, evaluation
-    uncertainty/     uncertainty scoring and validation
-    db/              loading outputs into MySQL
-    api/             embedding search service
-    worker/          queue worker for uploads
-  config/          model settings, calibrated thresholds
-  tests/           vocabulary tests
-
-backend/           Express REST API
-frontend/          Angular interface
-db/                schema and setup notes
-evaluation/        committed results
-docs/              vocabulary specification, technical write-up
-```
-
-`clip_pipeline.py` and `search_clip.py` are under `tagging/` rather than
-`enrich/`. They were written there early on and left in place.
-
-## Setup
-
-Python 3.13, Node 20, Angular CLI 17, MySQL 8.4. The archive path is set in
-`pipeline/config/settings.json`.
+## Installation
+Requirements: Python 3.13, Node.js 20, Angular CLI 17, MySQL 8.4.
 
 ```bash
+git clone <repository-url>
+cd <repository-folder>
+
+# Python pipeline
 cd pipeline
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+pip install pytest python-dotenv
+cd ..
+
+# API and web interface
+(cd backend && npm install)
+(cd frontend && npm install)
 ```
 
-CLIP and Florence-2 download on first use, about 2 GB.
+CLIP and Florence-2 download on first use (about 2 GB).
 
-## Running the pipeline
+## Run (Linux and macOS)
 
-Run each stage from the `pipeline` directory with `PYTHONPATH=src`. Stages skip
-images they have already processed unless the file has changed, so an
-interrupted run can be resumed by issuing the same command again.
+### 1. Configure
+Create `backend/.env`:
 
-Three ordering constraints. Embedding must run before clustering and term
-assignment. Clustering must run before quality scoring, which reads cluster
-membership to pick a representative image. Term assignment must run before
-uncertainty scoring.
+```bash
+DB_HOST=localhost
+DB_USER=root
+DB_PASSWORD=your_mysql_password
+DB_NAME=ukaht
+PORT=3000
+```
+
+The Python scripts in `pipeline/` read environment variables from the shell, so export them in each terminal that runs Python (or add them to `~/.bashrc` or `~/.zshrc`):
+
+```bash
+export DB_HOST=localhost
+export DB_USER=root
+export DB_PASSWORD='your_mysql_password'
+export DB_NAME=ukaht
+```
+
+To use your local API, set `apiUrl` in `frontend/environments/environment.ts` to `http://localhost:3000/api`. It currently points to the deployed AWS instance.
+
+### 2. Run the pipeline
+Put the images in `pipeline/data/images/`, then run these in order:
 
 ```bash
 cd pipeline
 source .venv/bin/activate
+export PYTHONPATH=src
 
-PYTHONPATH=src python -m ukaht.ingest.build_inventory
-PYTHONPATH=src python -m ukaht.ingest.extract_exif
-
-PYTHONPATH=src python -m ukaht.tagging.clip_pipeline
-PYTHONPATH=src python -m ukaht.enrich.florence_pipeline
-
-PYTHONPATH=src python -m ukaht.assess.duplicate_img
-PYTHONPATH=src python -m ukaht.assess.clip_cluster --threshold 0.92 \
+python -m ukaht.ingest.build_inventory
+python -m ukaht.ingest.extract_exif
+python -m ukaht.tagging.clip_pipeline
+python -m ukaht.enrich.florence_pipeline
+python -m ukaht.assess.duplicate_img
+python -m ukaht.assess.clip_cluster --threshold 0.92 \
     --quality-csv outputs/quality_scores.csv
-
-PYTHONPATH=src python -m ukaht.assess.img_quality \
-    --cluster-csv outputs/clip_clusters.csv
-
-PYTHONPATH=src python -m ukaht.tagging.classify_vocabulary
-
-PYTHONPATH=src python -m ukaht.uncertainty.score \
+python -m ukaht.assess.img_quality --cluster-csv outputs/clip_clusters.csv
+python -m ukaht.tagging.classify_vocabulary
+python -m ukaht.uncertainty.score \
     --index outputs/clip_index.csv \
     --embeddings outputs/clip_embeddings.npy \
     --quality outputs/quality_scores.csv \
@@ -136,101 +124,127 @@ PYTHONPATH=src python -m ukaht.uncertainty.score \
     --output outputs
 ```
 
-Output goes to `pipeline/outputs/` as CSV, plus a NumPy array of embeddings. Any
-image that fails a stage is written to an error log, so the counts add up to the
-number of files supplied.
+The last step needs the hand-labelled reference set, which is not in the repository.
 
-## Loading the database
+### 3. Load the database
+From the repository root:
 
 ```bash
 mysql -u root -p < db/SQL/schema.sql
-mysql -u root -p < db/SQL/add_uncertainty_columns.sql
-
+mysql -u root -p ukaht < db/SQL/add_uncertainty_columns.sql
 cd pipeline
 PYTHONPATH=src python -m ukaht.db.load_pipeline_outputs
 ```
 
-The loader updates existing rows rather than duplicating them, so it can be run
-again after a partial pipeline run. Connection settings go in `db/.env`, see
-`db/.env.example`.
-
-The RDS certificate bundle is not tracked. Fetch it before deploying:
+### 4. Start the application
+Use three terminals, each starting at the repository root:
 
 ```bash
-curl -O https://truststore.pki.rds.amazonaws.com/global-bundle.pem
-```
-
-## Running the application
-
-Three processes.
-
-```bash
-cd pipeline
+# Terminal 1: search service
+cd pipeline && source .venv/bin/activate
 PYTHONPATH=src python -m ukaht.api.search_server
 
-cd backend && npm install && npm start
+# Terminal 2: API
+cd backend && npm start
 
-cd frontend && npm install && npm start
+# Terminal 3: web interface
+cd frontend && npm start
 ```
 
-The interface runs at `http://localhost:4200`.
+Open `http://localhost:4200`.
 
-A deployed instance runs on AWS. The frontend is served from S3 behind
-CloudFront, the API and search service run on EC2, and MySQL runs on RDS. New
-uploads are processed through an SQS queue. The deployment was set up through
-the AWS console, not as infrastructure code, so there is nothing to run here.
-
-## Reproducing the evaluation
-
-The annotated reference set is not in this repository. With it, each result comes
-from one command.
-
-```bash
-cd pipeline
-
-PYTHONPATH=src python -c "from ukaht.tagging import vocabulary as v; print(v.summary())"
-PYTHONPATH=src python -m pytest tests/test_vocabulary.py -q
-
-PYTHONPATH=src python -m ukaht.tagging.agreement \
-    --first ../data/ground_truth/saisha/annotations_saisha.csv \
-    --second ../data/ground_truth/yash/annotations_yash.csv \
-    --names saisha yash --output ../evaluation/results
-
-PYTHONPATH=src python -m ukaht.tagging.calibration [...]
-PYTHONPATH=src python -m ukaht.tagging.cross_validation [...]
-PYTHONPATH=src python -m ukaht.uncertainty.validation [...]
-PYTHONPATH=src python -m ukaht.tagging.model_comparison [...]
-```
-
-Sampling uses fixed seeds: 27 for vocabulary derivation, 91 for validation, 113
-for the ground-truth set. Every selection can be reproduced exactly.
-
-Results are in `evaluation/results/`.
-
-## Tests
-
+### Tests
 ```bash
 cd pipeline
 PYTHONPATH=src python -m pytest tests/ -q
 ```
 
-88 tests on the vocabulary: internal consistency, how many values each facet
-takes, that excluded terms stay excluded, and that every term the client asked
-for is present.
+## Deployment on AWS (Cloud)
+The system is deployed on Amazon Web Services in three tiers.
 
-CI rejects any commit containing image files or credentials.
+| Part | AWS service |
+|---|---|
+| Angular static build | S3, served through CloudFront |
+| REST API, search service, queue worker | One EC2 instance |
+| Metadata and embeddings | RDS (MySQL) |
+| Photographs | Private S3 storage, accessed through time-limited signed URLs |
+| Upload processing queue | SQS |
 
-## Known problems
+**Request flow:** CloudFront sends `/api` requests to EC2 and everything else to the frontend build, returning the app's entry page for unknown paths.
 
-Image identifiers were generated randomly at first rather than derived from the
-file path. Outputs from one pipeline run therefore cannot be joined to outputs
-from another. The fix is in `build_inventory.py` but the committed outputs were
-produced before it, and applying it means running every stage again.
+**Upload flow:** the browser uploads directly to S3 using a signed URL and then notifies the API, which records the image and adds a message to SQS. The worker processes it.
 
-The condition facet only reaches 0.489 agreement between two annotators. Judging
-how much wear counts as wear is a matter of degree, and the six condition terms
-force it into a yes or no answer. An ordered scale would work better.
+### Deployment steps
+The AWS resources were set up in the console, so there is no infrastructure code in this repository.
 
-Four structure terms cannot be assigned from the photographs alone. Telling a
-generator shed from an emergency shed needs site maps, which were requested from
-the client and did not arrive.
+1. Create the RDS MySQL database and load the two files in `db/SQL/`.
+2. Create a private S3 bucket for photos and an SQS queue.
+3. On EC2, install the project and set `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `STORAGE_TYPE=s3`, `AWS_REGION`, `AWS_BUCKET_NAME`, `SQS_QUEUE_URL` and `CORS_ORIGIN`. Give the instance an IAM role with access to the bucket and queue.
+4. Fetch the RDS certificate bundle:
+   ```bash
+   curl -O https://truststore.pki.rds.amazonaws.com/global-bundle.pem
+   ```
+5. Keep these three processes running on EC2:
+   ```bash
+   (cd backend && npm start)
+   (cd pipeline && PYTHONPATH=src python -m ukaht.api.search_server)
+   (cd pipeline && PYTHONPATH=src python -m ukaht.worker.sqs_worker)
+   ```
+6. Set `apiUrl` in `frontend/environments/environment.ts`, run `npm run build` in `frontend/`, upload the build to S3 and configure CloudFront.
+
+Horizontal scaling of workers was designed but not implemented.
+
+## Directory Tree
+```
+├── pipeline/              offline processing
+│   ├── src/ukaht/
+│   │   ├── ingest/        inventory, EXIF, single-image encoding
+│   │   ├── enrich/        Florence-2 descriptions
+│   │   ├── assess/        quality scoring, duplicate detection
+│   │   ├── tagging/       CLIP, vocabulary, calibration, evaluation
+│   │   ├── uncertainty/   uncertainty scoring and validation
+│   │   ├── db/            loading outputs into MySQL
+│   │   ├── api/           search service
+│   │   └── worker/        queue worker for uploads
+│   ├── config/            model settings, thresholds
+│   ├── outputs/
+│   ├── tests/
+│   └── requirements.txt
+├── backend/               Express REST API
+├── frontend/              Angular interface
+├── db/                    schema and setup notes
+├── evaluation/            evaluation code and results
+├── docs/                  vocabulary and technical write-up
+├── .github/workflows/     CI checks
+└── README.md
+```
+
+## Bug / Feature Request
+Open an issue in this repository. For a bug, include the search query or action, what you expected and what happened. Do not attach archive images or credentials.
+
+## Technologies Used
+| Area | Tools |
+|---|---|
+| Models | CLIP, Florence-2 (BLIP for comparison) |
+| Pipeline | Python, PyTorch, Transformers, OpenCV, pandas, NumPy, scikit-learn, SciPy, Flask |
+| Backend | Node.js, Express, MySQL |
+| Frontend | Angular 17, TypeScript |
+| Cloud | AWS S3, CloudFront, EC2, RDS, SQS |
+
+## Team
+MSc Data Science group project, University of Bristol, 2026. **Team 27:**
+* Yash Pravin Ghorpade
+* Saisha Prashant Hiray
+* Ruthreshwaramurthy Pandian
+* Nithya Dharshini Uthayasankar
+
+## License
+No licence file is currently included, so no permission to reuse this code is granted here. The photo archive is confidential and is not part of this repository.
+
+## Credits
+**Dataset:** photo archive of the UK Antarctic Heritage Trust (confidential, not distributed).
+
+**Research papers:**
+* Radford et al. (2021). *Learning Transferable Visual Models From Natural Language Supervision* (CLIP). ICML.
+* Xiao et al. (2024). *Florence-2: Advancing a Unified Representation for a Variety of Vision Tasks*. CVPR.
+* Li et al. (2022). *BLIP: Bootstrapping Language-Image Pre-training for Unified Vision-Language Understanding and Generation*. ICML.

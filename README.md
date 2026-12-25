@@ -3,6 +3,7 @@
 Automated description and search for the UK Antarctic Heritage Trust (UKAHT) photo archive.
 
 ## Table of Contents
+  * [Preview](#preview)
   * [Overview](#overview)
   * [Motivation & Goal](#motivation--goal)
   * [Technical Aspect](#technical-aspect)
@@ -15,6 +16,39 @@ Automated description and search for the UK Antarctic Heritage Trust (UKAHT) pho
   * [Team](#team)
   * [License](#license)
   * [Credits](#credits)
+
+## Preview
+Archive photos are pixelated in these screenshots to keep them confidential.
+
+### Home
+Search the archive in plain English, browse by base, or see the latest uploads.
+
+![Home page](docs/figures/homepage.jpg)
+
+### Search
+Results for “penguin”, ranked by match score, with filters for scene type, people, quality, date, duplicates and tags.
+
+![Search page](docs/figures/search-example.jpg)
+
+### Image details
+The AI caption and tags for one photo, with camera metadata, quality scores, similar images and the original download.
+
+![Image details page](docs/figures/image-details.jpg)
+
+### Review queue
+Staff confirm or correct AI tags, with uncertain images flagged. A second tab handles duplicates.
+
+![Review queue page](docs/figures/review.jpg)
+
+### Upload
+Drag and drop new photos, which the AI pipeline can process automatically.
+
+![Upload page](docs/figures/upload.jpg)
+
+### Dataset statistics
+An overview of the collection, metadata coverage and human corrections, downloadable as CSV or PDF.
+
+![Dataset statistics page](docs/figures/stats.jpg)
 
 ## Overview
 An image search web app (Angular, Express, MySQL) with a Python pipeline (PyTorch, Transformers, OpenCV, scikit-learn) that tags, describes, quality-scores, de-duplicates and ranks archive photos for human review. It uses pretrained CLIP and Florence-2 models to process 1,007 of 1,009 UKAHT archive photos, with 107 hand-labelled images used to calibrate and evaluate it. Florence-2 was chosen over BLIP for captions because its term corroboration was far higher (0.747 vs 0.209), while CLIP handles search and vocabulary tagging.

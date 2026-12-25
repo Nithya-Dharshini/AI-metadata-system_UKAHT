@@ -43,3 +43,4 @@ build/
 
 # AWS RDS certificate bundle - fetched at deploy time
 global-bundle.pem
+!docs/figures/*.jpg
